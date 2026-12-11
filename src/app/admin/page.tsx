@@ -14,10 +14,26 @@ import {
   RefreshCw,
   Plus,
   Lock,
+  Trophy,
+  Headphones,
+  Upload,
+  Eye,
+  X,
+  MapPin,
+  Phone,
+  Calendar,
 } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
-import { PERMISSION_CATALOG, PermissionKey } from "@/lib/permissions";
-import { PropertyDTO, formatCurrency } from "@/types/property";
+import {
+  PERMISSION_CATALOG,
+  PermissionKey,
+  getPermissionLabel,
+} from "@/lib/permissions";
+import {
+  PropertyDTO,
+  PROPERTY_TYPE_LABELS,
+  formatCurrency,
+} from "@/types/property";
 
 interface RoleDTO {
   id: string;
@@ -39,16 +55,69 @@ interface AdminUserDTO {
   role: { id: string; name: string; level: number; slug: string };
 }
 
+interface VisitDTO {
+  id: string;
+  clientName: string;
+  clientEmail: string;
+  clientPhone: string;
+  preferredDate: string;
+  notes: string | null;
+  source: string;
+  status: string;
+  createdAt: string;
+  property: {
+    id: string;
+    code: string;
+    title: string;
+    city: string;
+    neighborhood: string;
+  };
+  assignedTo: { id: string; name: string; email: string } | null;
+}
+
+interface RankingItem {
+  id: string;
+  name: string;
+  email: string;
+  roleName: string;
+  roleLevel: number;
+  completedVisits: number;
+  activeVisits: number;
+  approvedProperties: number;
+  score: number;
+}
+
+interface BlogPostDTO {
+  id: string;
+  title: string;
+  summary: string;
+  imageUrl: string | null;
+  sourceName: string;
+  category: string;
+}
+
+type AdminTab =
+  | "visits"
+  | "ranking"
+  | "properties"
+  | "blog"
+  | "users"
+  | "roles";
+
 export default function AdminDashboardPage() {
   const { user, loading } = useAuth();
-  const [tab, setTab] = useState<"properties" | "blog" | "users" | "roles">("properties");
+  const [tab, setTab] = useState<AdminTab>("properties");
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Dados
   const [properties, setProperties] = useState<PropertyDTO[]>([]);
+  const [reviewingProp, setReviewingProp] = useState<PropertyDTO | null>(null);
   const [roles, setRoles] = useState<RoleDTO[]>([]);
   const [users, setUsers] = useState<AdminUserDTO[]>([]);
+  const [visits, setVisits] = useState<VisitDTO[]>([]);
+  const [ranking, setRanking] = useState<RankingItem[]>([]);
+  const [blogPosts, setBlogPosts] = useState<BlogPostDTO[]>([]);
+
   const [scraping, setScraping] = useState(false);
   const [scrapeDetails, setScrapeDetails] = useState<
     { source: string; found: number; status: string }[]
@@ -58,15 +127,18 @@ export default function AdminDashboardPage() {
   const [newRoleName, setNewRoleName] = useState("");
   const [newRoleLevel, setNewRoleLevel] = useState("5");
   const [newRoleDesc, setNewRoleDesc] = useState("");
-  const [newRolePerms, setNewRolePerms] = useState<PermissionKey[]>(["admin:access"]);
+  const [newRolePerms, setNewRolePerms] = useState<PermissionKey[]>([
+    "admin:access",
+  ]);
 
-  // Nova matéria manual
+  // Nova matéria manual com upload de foto
   const [blogForm, setBlogForm] = useState({
     title: "",
     summary: "",
     sourceName: "",
     sourceUrl: "",
     category: "Mercado Imobiliário",
+    imageUrl: "",
   });
 
   const perms = user?.role.permissions || [];
@@ -74,12 +146,29 @@ export default function AdminDashboardPage() {
 
   const loadAll = useCallback(async () => {
     if (!hasAdmin) return;
+
     if (perms.includes("properties:view_all")) {
       fetch("/api/properties?status=ALL")
         .then((r) => r.json())
         .then((d) => setProperties(d.properties || []))
         .catch(() => {});
     }
+
+    fetch("/api/visits")
+      .then((r) => r.json())
+      .then((d) => setVisits(d.visits || []))
+      .catch(() => {});
+
+    fetch("/api/admin/ranking")
+      .then((r) => r.json())
+      .then((d) => setRanking(d.ranking || []))
+      .catch(() => {});
+
+    fetch("/api/blog")
+      .then((r) => r.json())
+      .then((d) => setBlogPosts(d.posts || []))
+      .catch(() => {});
+
     fetch("/api/admin/roles")
       .then((r) => r.json())
       .then((d) => setRoles(d.roles || []))
@@ -107,14 +196,33 @@ export default function AdminDashboardPage() {
     }
   };
 
-  const handlePropertyStatus = async (id: string, status: "APPROVED" | "REJECTED") => {
+  const handleFileUpload = (
+    file: File,
+    onResult: (dataUrl: string) => void
+  ) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        onResult(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handlePropertyStatus = async (
+    id: string,
+    status: "APPROVED" | "REJECTED"
+  ) => {
     const res = await fetch(`/api/properties/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status }),
     });
     if (res.ok) {
-      notify(`Imóvel ${status === "APPROVED" ? "aprovado" : "rejeitado"} com sucesso.`);
+      notify(
+        `Imóvel ${status === "APPROVED" ? "aprovado" : "rejeitado"} com sucesso.`
+      );
+      setReviewingProp(null);
       loadAll();
     } else {
       const d = await res.json();
@@ -126,10 +234,29 @@ export default function AdminDashboardPage() {
     const res = await fetch(`/api/properties/${id}`, { method: "DELETE" });
     if (res.ok) {
       notify("Imóvel removido.");
+      setReviewingProp(null);
       loadAll();
     } else {
       const d = await res.json();
       notify(d.error || "Sem permissão para excluir.", true);
+    }
+  };
+
+  const handleVisitAction = async (
+    visitId: string,
+    payload: { assume?: boolean; status?: string }
+  ) => {
+    const res = await fetch(`/api/visits/${visitId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (res.ok) {
+      notify("Atendimento atualizado com sucesso!");
+      loadAll();
+    } else {
+      const d = await res.json();
+      notify(d.error || "Erro ao atualizar atendimento.", true);
     }
   };
 
@@ -144,6 +271,7 @@ export default function AdminDashboardPage() {
         notify(
           `Scraper finalizado: ${data.added} novas notícias adicionadas de ${data.sourcesChecked} fontes de PE.`
         );
+        loadAll();
       } else {
         notify(data.error || "Erro ao executar scraper.", true);
       }
@@ -161,16 +289,32 @@ export default function AdminDashboardPage() {
     });
     const data = await res.json();
     if (res.ok) {
-      notify("Matéria publicada no Blog!");
+      notify("Matéria publicada no Blog com sucesso!");
       setBlogForm({
         title: "",
         summary: "",
         sourceName: "",
         sourceUrl: "",
         category: "Mercado Imobiliário",
+        imageUrl: "",
       });
+      loadAll();
     } else {
       notify(data.error || "Erro ao publicar.", true);
+    }
+  };
+
+  const handleUpdatePostPhoto = async (postId: string, imageUrl: string) => {
+    const res = await fetch(`/api/blog/${postId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ imageUrl }),
+    });
+    if (res.ok) {
+      notify("Foto da notícia atualizada!");
+      loadAll();
+    } else {
+      notify("Erro ao atualizar foto da notícia.", true);
     }
   };
 
@@ -231,17 +375,23 @@ export default function AdminDashboardPage() {
   };
 
   if (loading) {
-    return <div className="max-w-6xl mx-auto p-8 text-sm text-slate-500">Carregando...</div>;
+    return (
+      <div className="max-w-6xl mx-auto p-8 text-sm text-slate-500">
+        Carregando...
+      </div>
+    );
   }
 
   if (!user || !hasAdmin) {
     return (
       <div className="max-w-lg mx-auto mt-14 bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-4">
         <Lock className="w-10 h-10 text-red-500 mx-auto" />
-        <h1 className="text-xl font-bold text-slate-900">Área Administrativa Restrita</h1>
+        <h1 className="text-xl font-bold text-slate-900">
+          Área Administrativa Restrita
+        </h1>
         <p className="text-sm text-slate-600">
-          Sua conta atual não possui privilégio de acesso administrativo. Entre com a conta teste{" "}
-          <code className="font-mono">contateste@gmail.com</code> para testar todos os recursos.
+          Sua conta atual não possui privilégio administrativo. Entre com{" "}
+          <code className="font-mono">contateste@gmail.com</code> para testar.
         </p>
         <Link
           href="/login"
@@ -253,33 +403,44 @@ export default function AdminDashboardPage() {
     );
   }
 
-  const pendingCount = properties.filter((p) => p.status === "PENDING").length;
+  const pendingPropsCount = properties.filter((p) => p.status === "PENDING").length;
+  const pendingVisitsCount = visits.filter((v) => v.status === "PENDING").length;
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
-      {/* Header Admin */}
-      <div className="bg-slate-900 text-white rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="max-w-7xl mx-auto px-3 sm:px-6 py-6 sm:py-8 space-y-6">
+      {/* Header Admin Amigável */}
+      <div className="bg-slate-900 text-white rounded-2xl p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-xs font-semibold mb-2">
             <ShieldCheck className="w-3.5 h-3.5" />
-            {user.role.name} • Nível Hierárquico {user.role.level}
+            {user.role.name} • Nível {user.role.level}
           </div>
-          <h1 className="text-2xl font-bold">Painel Administrativo — LIA Imobi</h1>
+          <h1 className="text-xl sm:text-2xl font-bold">
+            Central da Equipe — LIA Imobi
+          </h1>
           <p className="text-xs text-slate-300 mt-1">
-            Hierarquia estrita ativa: você gerencia cargos e usuários de níveis superiores a {user.role.level}.
+            Gerencie imóveis, atendimentos de clientes, produtividade da equipe, blog e cargos.
           </p>
         </div>
-        <div className="flex gap-3 text-center">
-          <div className="bg-white/10 px-4 py-2.5 rounded-xl">
-            <div className="text-xl font-bold">{properties.length}</div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
+          <div className="bg-white/10 px-3 py-2.5 rounded-xl">
+            <div className="text-lg font-bold">{properties.length}</div>
             <div className="text-[11px] text-slate-300">Imóveis</div>
           </div>
-          <div className="bg-amber-500/20 px-4 py-2.5 rounded-xl border border-amber-400/30">
-            <div className="text-xl font-bold text-amber-300">{pendingCount}</div>
+          <div className="bg-amber-500/20 px-3 py-2.5 rounded-xl border border-amber-400/30">
+            <div className="text-lg font-bold text-amber-300">
+              {pendingPropsCount}
+            </div>
             <div className="text-[11px] text-amber-200">Pendentes</div>
           </div>
-          <div className="bg-white/10 px-4 py-2.5 rounded-xl">
-            <div className="text-xl font-bold">{roles.length}</div>
+          <div className="bg-emerald-500/20 px-3 py-2.5 rounded-xl border border-emerald-400/30">
+            <div className="text-lg font-bold text-emerald-300">
+              {visits.length}
+            </div>
+            <div className="text-[11px] text-emerald-200">Atendimentos</div>
+          </div>
+          <div className="bg-white/10 px-3 py-2.5 rounded-xl">
+            <div className="text-lg font-bold">{roles.length}</div>
             <div className="text-[11px] text-slate-300">Cargos</div>
           </div>
         </div>
@@ -297,70 +458,57 @@ export default function AdminDashboardPage() {
       )}
 
       {/* Navegação de Abas */}
-      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
-        <button
-          type="button"
-          onClick={() => setTab("properties")}
-          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-colors ${
-            tab === "properties"
-              ? "bg-slate-900 text-white"
-              : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
-          }`}
-        >
-          <Building2 className="w-4 h-4" />
-          Imóveis & Captações ({pendingCount} pendentes)
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setTab("blog")}
-          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-colors ${
-            tab === "blog"
-              ? "bg-slate-900 text-white"
-              : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
-          }`}
-        >
-          <Newspaper className="w-4 h-4" />
-          Blog & Scraper PE
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setTab("users")}
-          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-colors ${
-            tab === "users"
-              ? "bg-slate-900 text-white"
-              : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
-          }`}
-        >
-          <Users className="w-4 h-4" />
-          Usuários
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setTab("roles")}
-          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-colors ${
-            tab === "roles"
-              ? "bg-slate-900 text-white"
-              : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
-          }`}
-        >
-          <Layers className="w-4 h-4" />
-          Hierarquia & Privilégios
-        </button>
+      <div className="flex gap-2 overflow-x-auto pb-2 border-b border-slate-200">
+        {[
+          {
+            id: "properties",
+            label: `Imóveis (${pendingPropsCount} pend.)`,
+            icon: Building2,
+          },
+          {
+            id: "visits",
+            label: `Atendimentos (${pendingVisitsCount} novos)`,
+            icon: Headphones,
+          },
+          { id: "ranking", label: "Ranking Produtividade", icon: Trophy },
+          { id: "blog", label: "Blog & Fotos PE", icon: Newspaper },
+          { id: "users", label: "Equipe & Clientes", icon: Users },
+          { id: "roles", label: "Cargos & Privilégios", icon: Layers },
+        ].map((item) => {
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id as AdminTab)}
+              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold shrink-0 transition-colors ${
+                tab === item.id
+                  ? "bg-slate-900 text-white"
+                  : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              {item.label}
+            </button>
+          );
+        })}
       </div>
 
-      {/* ABA 1: IMÓVEIS */}
+      {/* ABA 1: IMÓVEIS (CLICÁVEL PARA AVALIAÇÃO) */}
       {tab === "properties" && (
         <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
           <div className="p-4 border-b border-slate-200 flex items-center justify-between">
-            <h2 className="font-bold text-slate-900">
-              Catálogo e Fila de Aprovação
-            </h2>
+            <div>
+              <h2 className="font-bold text-slate-900">
+                Catálogo e Fila de Avaliação
+              </h2>
+              <p className="text-xs text-slate-500">
+                Clique em qualquer imóvel (especialmente os pendentes) para abrir a ficha completa e avaliar.
+              </p>
+            </div>
             <Link
               href="/anunciar"
-              className="text-xs font-semibold text-amber-700 hover:underline"
+              className="text-xs font-semibold text-amber-700 hover:underline shrink-0"
             >
               + Cadastrar Imóvel
             </Link>
@@ -369,66 +517,73 @@ export default function AdminDashboardPage() {
             {properties.map((p) => (
               <div
                 key={p.id}
-                className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                onClick={() => setReviewingProp(p)}
+                className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-amber-50/40 cursor-pointer transition-colors"
               >
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs bg-slate-100 px-2 py-0.5 rounded">
-                      {p.code}
-                    </span>
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
-                        p.status === "APPROVED"
-                          ? "bg-emerald-100 text-emerald-800"
+                <div className="flex items-start gap-3">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={
+                      p.images[0] ||
+                      "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=200&q=80"
+                    }
+                    alt={p.title}
+                    className="w-16 h-16 rounded-xl object-cover shrink-0 bg-slate-100"
+                  />
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-xs bg-slate-100 px-2 py-0.5 rounded">
+                        {p.code}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                          p.status === "APPROVED"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : p.status === "PENDING"
+                            ? "bg-amber-100 text-amber-800"
+                            : "bg-red-100 text-red-800"
+                        }`}
+                      >
+                        {p.status === "APPROVED"
+                          ? "Aprovado"
                           : p.status === "PENDING"
-                          ? "bg-amber-100 text-amber-800"
-                          : "bg-red-100 text-red-800"
-                      }`}
-                    >
-                      {p.status}
-                    </span>
-                    <span className="text-xs text-slate-500">
-                      {p.city}/PE • {formatCurrency(p.price)}
-                    </span>
-                  </div>
-                  <div className="font-semibold text-slate-900 text-sm">
-                    {p.title}
-                  </div>
-                  <div className="text-xs text-slate-500">
-                    {p.address}, {p.neighborhood}
-                    {p.owner && ` • Enviado por: ${p.owner.name} (${p.owner.email})`}
+                          ? "Pendente de Avaliação"
+                          : "Recusado"}
+                      </span>
+                      <span className="text-xs text-slate-500">
+                        {p.city}/PE • {formatCurrency(p.price)}
+                      </span>
+                    </div>
+                    <div className="font-semibold text-slate-900 text-sm">
+                      {p.title}
+                    </div>
+                    <div className="text-xs text-slate-500">
+                      {p.address}, {p.neighborhood}
+                    </div>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
-                  {perms.includes("properties:approve") && p.status !== "APPROVED" && (
-                    <button
-                      type="button"
-                      onClick={() => handlePropertyStatus(p.id, "APPROVED")}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" /> Aprovar
-                    </button>
-                  )}
-                  {perms.includes("properties:approve") && p.status !== "REJECTED" && (
-                    <button
-                      type="button"
-                      onClick={() => handlePropertyStatus(p.id, "REJECTED")}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-100 text-amber-800 text-xs font-semibold hover:bg-amber-200"
-                    >
-                      <XCircle className="w-3.5 h-3.5" /> Rejeitar
-                    </button>
-                  )}
-                  {perms.includes("properties:delete") && (
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteProperty(p.id)}
-                      className="p-2 rounded-lg text-red-600 hover:bg-red-50"
-                      title="Excluir imóvel"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
+                <div
+                  className="flex items-center gap-2 shrink-0"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setReviewingProp(p)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50"
+                  >
+                    <Eye className="w-3.5 h-3.5" /> Avaliar
+                  </button>
+                  {perms.includes("properties:approve") &&
+                    p.status !== "APPROVED" && (
+                      <button
+                        type="button"
+                        onClick={() => handlePropertyStatus(p.id, "APPROVED")}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Aprovar
+                      </button>
+                    )}
                 </div>
               </div>
             ))}
@@ -436,116 +591,387 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
-      {/* ABA 2: BLOG & SCRAPER */}
-      {tab === "blog" && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
-            <h2 className="text-lg font-bold text-slate-900">
-              Scraper Automático de Pernambuco
+      {/* ABA 2: ÁREA DOS FUNCIONÁRIOS (ATENDIMENTOS) */}
+      {tab === "visits" && (
+        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+          <div className="p-4 border-b border-slate-200">
+            <h2 className="font-bold text-slate-900">
+              Área dos Funcionários — Atendimentos e Visitas do Site
             </h2>
-            <p className="text-sm text-slate-600">
-              Coleta notícias recentes sobre o mercado imobiliário e lançamentos em portais e construtoras de PE (JC Online/NE10, Folha de PE, Moura Dubeux e ADEMI-PE).
+            <p className="text-xs text-slate-500">
+              Solicitações direcionadas pelo site e pelo Chatbot LIA. Assuma um atendimento para iniciar e pontuar no ranking!
             </p>
-            <button
-              type="button"
-              onClick={handleRunScraper}
-              disabled={scraping || !perms.includes("blog:scrape")}
-              className="inline-flex items-center gap-2 px-5 py-2.5 bg-slate-900 text-white rounded-xl text-sm font-semibold hover:bg-slate-800 disabled:opacity-60"
-            >
-              <RefreshCw className={`w-4 h-4 ${scraping ? "animate-spin" : ""}`} />
-              {scraping ? "Executando coleta..." : "Executar Scraper PE Agora"}
-            </button>
-
-            {scrapeDetails.length > 0 && (
-              <div className="mt-4 border border-slate-200 rounded-xl divide-y divide-slate-100 text-xs">
-                {scrapeDetails.map((d) => (
-                  <div key={d.source} className="p-3 flex justify-between">
-                    <span className="font-semibold text-slate-800">{d.source}</span>
-                    <span className="text-slate-600">
-                      {d.found} itens • {d.status}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
           </div>
-
-          <form
-            onSubmit={handleCreateBlog}
-            className="bg-white rounded-2xl border border-slate-200 p-6 space-y-3"
-          >
-            <h2 className="text-lg font-bold text-slate-900">
-              Publicar Matéria Manualmente
-            </h2>
-            <input
-              type="text"
-              required
-              placeholder="Título da matéria"
-              value={blogForm.title}
-              onChange={(e) => setBlogForm({ ...blogForm, title: e.target.value })}
-              className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
-            />
-            <textarea
-              required
-              rows={2}
-              placeholder="Resumo da notícia"
-              value={blogForm.summary}
-              onChange={(e) => setBlogForm({ ...blogForm, summary: e.target.value })}
-              className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
-            />
-            <div className="grid grid-cols-2 gap-3">
-              <input
-                type="text"
-                required
-                placeholder="Fonte (ex: Rio Ave)"
-                value={blogForm.sourceName}
-                onChange={(e) =>
-                  setBlogForm({ ...blogForm, sourceName: e.target.value })
-                }
-                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
-              />
-              <select
-                value={blogForm.category}
-                onChange={(e) =>
-                  setBlogForm({ ...blogForm, category: e.target.value })
-                }
-                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white"
-              >
-                <option value="Mercado Imobiliário">Mercado Imobiliário</option>
-                <option value="Construtoras PE">Construtoras PE</option>
-                <option value="Infraestrutura PE">Infraestrutura PE</option>
-              </select>
+          {visits.length === 0 ? (
+            <div className="p-8 text-center text-sm text-slate-500">
+              Nenhum atendimento registrado até o momento.
             </div>
-            <input
-              type="url"
-              required
-              placeholder="URL da fonte original (https://...)"
-              value={blogForm.sourceUrl}
-              onChange={(e) =>
-                setBlogForm({ ...blogForm, sourceUrl: e.target.value })
-              }
-              className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
-            />
-            <button
-              type="submit"
-              disabled={!perms.includes("blog:manage")}
-              className="px-4 py-2 bg-amber-600 text-white rounded-lg text-sm font-semibold hover:bg-amber-700 disabled:opacity-50"
-            >
-              Publicar no Blog
-            </button>
-          </form>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {visits.map((v) => (
+                <div
+                  key={v.id}
+                  className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                >
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                          v.status === "COMPLETED"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : v.status === "IN_PROGRESS"
+                            ? "bg-blue-100 text-blue-800"
+                            : v.status === "CANCELLED"
+                            ? "bg-red-100 text-red-800"
+                            : "bg-amber-100 text-amber-800"
+                        }`}
+                      >
+                        {v.status === "COMPLETED"
+                          ? "Concluída"
+                          : v.status === "IN_PROGRESS"
+                          ? "Em Atendimento"
+                          : v.status === "CANCELLED"
+                          ? "Cancelada"
+                          : "Aguardando Corretor"}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-semibold">
+                        Origem: {v.source === "CHATBOT" ? "Chatbot LIA" : "Site"}
+                      </span>
+                      <span className="text-xs text-slate-500 flex items-center gap-1">
+                        <Calendar className="w-3.5 h-3.5" /> {v.preferredDate}
+                      </span>
+                    </div>
+                    <div className="font-bold text-sm text-slate-900">
+                      Cliente: {v.clientName} •{" "}
+                      <span className="font-normal text-slate-600">
+                        {v.clientPhone} ({v.clientEmail})
+                      </span>
+                    </div>
+                    <div className="text-xs text-slate-600">
+                      Imóvel: <strong>{v.property.code}</strong> — {v.property.title} ({v.property.neighborhood}, {v.property.city}/PE)
+                    </div>
+                    {v.assignedTo && (
+                      <div className="text-xs text-emerald-700 font-medium">
+                        Responsável: {v.assignedTo.name}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {!v.assignedTo && v.status === "PENDING" && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleVisitAction(v.id, { assume: true })
+                        }
+                        className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
+                      >
+                        Assumir Atendimento
+                      </button>
+                    )}
+                    {v.status !== "COMPLETED" && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleVisitAction(v.id, { status: "COMPLETED" })
+                        }
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
+                      >
+                        Concluir Visita
+                      </button>
+                    )}
+                    <a
+                      href={`https://wa.me/55${v.clientPhone.replace(/\D/g, "")}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 text-xs font-semibold hover:bg-emerald-100"
+                    >
+                      <Phone className="w-3.5 h-3.5" /> WhatsApp
+                    </a>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
-      {/* ABA 3: USUÁRIOS */}
+      {/* ABA 3: RANKING DE PRODUTIVIDADE */}
+      {tab === "ranking" && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+              <Trophy className="w-5 h-5 text-amber-500" />
+              Ranking de Produtividade da Equipe
+            </h2>
+            <p className="text-xs text-slate-500">
+              Pontuação calculada por visitas concluídas (30 pts), imóveis aprovados (15 pts) e atendimentos em andamento (10 pts).
+            </p>
+          </div>
+          <div className="space-y-3">
+            {ranking.map((emp, idx) => (
+              <div
+                key={emp.id}
+                className={`p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                  idx === 0
+                    ? "border-amber-300 bg-amber-50/50"
+                    : "border-slate-200 bg-white"
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <div
+                    className={`w-9 h-9 rounded-full flex items-center justify-center font-bold text-sm ${
+                      idx === 0
+                        ? "bg-amber-500 text-white"
+                        : idx === 1
+                        ? "bg-slate-400 text-white"
+                        : idx === 2
+                        ? "bg-amber-700 text-white"
+                        : "bg-slate-100 text-slate-700"
+                    }`}
+                  >
+                    #{idx + 1}
+                  </div>
+                  <div>
+                    <div className="font-bold text-slate-900 text-sm">
+                      {emp.name}
+                    </div>
+                    <div className="text-xs text-slate-500">
+                      {emp.roleName} (Nível {emp.roleLevel})
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-4 text-xs">
+                  <div>
+                    <span className="text-slate-500">Visitas Concluídas: </span>
+                    <strong className="text-emerald-700">
+                      {emp.completedVisits}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Em Atendimento: </span>
+                    <strong className="text-blue-700">{emp.activeVisits}</strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Imóveis: </span>
+                    <strong className="text-slate-900">
+                      {emp.approvedProperties}
+                    </strong>
+                  </div>
+                  <div className="px-3 py-1 rounded-full bg-slate-900 text-amber-300 font-bold">
+                    {emp.score} pts
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ABA 4: BLOG & UPLOAD DE FOTOS */}
+      {tab === "blog" && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
+              <h2 className="text-lg font-bold text-slate-900">
+                Scraper Automático de Pernambuco
+              </h2>
+              <p className="text-sm text-slate-600">
+                Coleta notícias recentes sobre o mercado imobiliário e lançamentos em portais e construtoras de PE.
+              </p>
+              <button
+                type="button"
+                onClick={handleRunScraper}
+                disabled={scraping || !perms.includes("blog:scrape")}
+                className="inline-flex items-center gap-2 px-5 py-2.5 bg-slate-900 text-white rounded-xl text-sm font-semibold hover:bg-slate-800 disabled:opacity-60"
+              >
+                <RefreshCw
+                  className={`w-4 h-4 ${scraping ? "animate-spin" : ""}`}
+                />
+                {scraping ? "Executando coleta..." : "Executar Scraper PE Agora"}
+              </button>
+
+              {scrapeDetails.length > 0 && (
+                <div className="mt-4 border border-slate-200 rounded-xl divide-y divide-slate-100 text-xs">
+                  {scrapeDetails.map((d) => (
+                    <div key={d.source} className="p-3 flex justify-between">
+                      <span className="font-semibold text-slate-800">
+                        {d.source}
+                      </span>
+                      <span className="text-slate-600">
+                        {d.found} itens • {d.status}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <form
+              onSubmit={handleCreateBlog}
+              className="bg-white rounded-2xl border border-slate-200 p-6 space-y-3"
+            >
+              <h2 className="text-lg font-bold text-slate-900">
+                Publicar Matéria com Foto
+              </h2>
+              <input
+                type="text"
+                required
+                placeholder="Título da matéria"
+                value={blogForm.title}
+                onChange={(e) =>
+                  setBlogForm({ ...blogForm, title: e.target.value })
+                }
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+              />
+              <textarea
+                required
+                rows={2}
+                placeholder="Resumo da notícia"
+                value={blogForm.summary}
+                onChange={(e) =>
+                  setBlogForm({ ...blogForm, summary: e.target.value })
+                }
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+              />
+              <div className="grid grid-cols-2 gap-3">
+                <input
+                  type="text"
+                  required
+                  placeholder="Fonte (ex: Rio Ave)"
+                  value={blogForm.sourceName}
+                  onChange={(e) =>
+                    setBlogForm({ ...blogForm, sourceName: e.target.value })
+                  }
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+                />
+                <select
+                  value={blogForm.category}
+                  onChange={(e) =>
+                    setBlogForm({ ...blogForm, category: e.target.value })
+                  }
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white"
+                >
+                  <option value="Mercado Imobiliário">Mercado Imobiliário</option>
+                  <option value="Construtoras PE">Construtoras PE</option>
+                  <option value="Infraestrutura PE">Infraestrutura PE</option>
+                </select>
+              </div>
+              <input
+                type="url"
+                required
+                placeholder="URL da fonte original (https://...)"
+                value={blogForm.sourceUrl}
+                onChange={(e) =>
+                  setBlogForm({ ...blogForm, sourceUrl: e.target.value })
+                }
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+              />
+
+              {/* Área de Upload de Foto */}
+              <div className="p-3 rounded-xl border border-dashed border-slate-300 bg-slate-50 space-y-2">
+                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                  <Upload className="w-4 h-4 text-amber-600" />
+                  Fazer upload da foto da notícia (ou colar URL abaixo)
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        handleFileUpload(file, (url) =>
+                          setBlogForm((prev) => ({ ...prev, imageUrl: url }))
+                        );
+                      }
+                    }}
+                  />
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ou cole a URL da imagem (https://...)"
+                  value={blogForm.imageUrl.startsWith("data:") ? "Imagem carregada via upload" : blogForm.imageUrl}
+                  onChange={(e) =>
+                    setBlogForm({ ...blogForm, imageUrl: e.target.value })
+                  }
+                  className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-xs bg-white"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={!perms.includes("blog:manage")}
+                className="px-4 py-2 bg-amber-600 text-white rounded-lg text-sm font-semibold hover:bg-amber-700 disabled:opacity-50"
+              >
+                Publicar no Blog
+              </button>
+            </form>
+          </div>
+
+          {/* Lista de matérias existentes com upload rápido de foto */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
+            <h3 className="font-bold text-slate-900">
+              Gerenciar Fotos das Notícias Publicadas ({blogPosts.length})
+            </h3>
+            <div className="divide-y divide-slate-100">
+              {blogPosts.map((post) => (
+                <div
+                  key={post.id}
+                  className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={
+                        post.imageUrl ||
+                        "https://images.unsplash.com/photo-1560518883-ce09059eeffa?auto=format&fit=crop&w=200&q=80"
+                      }
+                      alt={post.title}
+                      className="w-14 h-14 rounded-lg object-cover shrink-0 bg-slate-100"
+                    />
+                    <div>
+                      <div className="font-semibold text-sm text-slate-900 line-clamp-1">
+                        {post.title}
+                      </div>
+                      <div className="text-xs text-slate-500">
+                        {post.category} • {post.sourceName}
+                      </div>
+                    </div>
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer shrink-0">
+                    <Upload className="w-3.5 h-3.5 text-amber-600" />
+                    Alterar Foto
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          handleFileUpload(file, (url) =>
+                            handleUpdatePostPhoto(post.id, url)
+                          );
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ABA 5: USUÁRIOS */}
       {tab === "users" && (
         <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
           <div className="p-4 border-b border-slate-200">
             <h2 className="font-bold text-slate-900">
-              Usuários Cadastrados e Atribuição de Cargo
+              Equipe e Clientes Cadastrados
             </h2>
             <p className="text-xs text-slate-500">
-              Apenas usuários em níveis inferiores ao seu ({">"} Nível {user.role.level}) podem ter o cargo alterado.
+              Você só pode alterar o cargo de usuários em níveis abaixo do seu (Nível {">"} {user.role.level}).
             </p>
           </div>
           <div className="divide-y divide-slate-100">
@@ -569,7 +995,7 @@ export default function AdminDashboardPage() {
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-mono bg-slate-100 px-2 py-1 rounded">
+                    <span className="text-xs font-semibold bg-slate-100 px-2.5 py-1 rounded-full">
                       Nível {u.role.level}
                     </span>
                     <select
@@ -596,7 +1022,7 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
-      {/* ABA 4: HIERARQUIA E PRIVILÉGIOS */}
+      {/* ABA 6: HIERARQUIA E PRIVILÉGIOS (TRADUZIDOS PARA PORTUGUÊS AMIGÁVEL) */}
       {tab === "roles" && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
@@ -622,13 +1048,13 @@ export default function AdminDashboardPage() {
                         <h3 className="font-bold text-slate-900">{r.name}</h3>
                         {r.isSystem && (
                           <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-slate-100 text-slate-500">
-                            Sistema
+                            Padrão
                           </span>
                         )}
                       </div>
                       <div className="flex items-center gap-3">
                         <span className="text-xs text-slate-500">
-                          {r._count?.users ?? 0} usuários
+                          {r._count?.users ?? 0} pessoas
                         </span>
                         {canDelete && (
                           <button
@@ -648,15 +1074,15 @@ export default function AdminDashboardPage() {
                     <div className="flex flex-wrap gap-1.5 pt-1">
                       {r.permissions.length === 0 ? (
                         <span className="text-xs text-slate-400">
-                          Sem privilégios administrativos
+                          Acesso apenas de cliente (sem permissões administrativas)
                         </span>
                       ) : (
                         r.permissions.map((perm) => (
                           <span
                             key={perm}
-                            className="px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-mono"
+                            className="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs font-medium"
                           >
-                            {perm}
+                            {getPermissionLabel(perm)}
                           </span>
                         ))
                       )}
@@ -676,7 +1102,7 @@ export default function AdminDashboardPage() {
               Criar Novo Cargo Hierárquico
             </h2>
             <p className="text-xs text-slate-500">
-              Defina o nome, o nível hierárquico (maior que {user.role.level}) e selecione o conjunto de privilégios desejado.
+              Escolha o nome, o nível hierárquico (maior que {user.role.level}) e marque o que este cargo poderá fazer no sistema.
             </p>
 
             <div className="grid grid-cols-3 gap-3">
@@ -723,7 +1149,7 @@ export default function AdminDashboardPage() {
 
             <div className="space-y-2">
               <label className="block text-xs font-semibold text-slate-700">
-                Conjunto de Privilégios
+                O que este cargo pode fazer?
               </label>
               <div className="max-h-72 overflow-y-auto space-y-1.5 pr-1">
                 {PERMISSION_CATALOG.map((p) => (
@@ -738,7 +1164,9 @@ export default function AdminDashboardPage() {
                       className="mt-0.5"
                     />
                     <div className="text-xs">
-                      <div className="font-semibold text-slate-900">{p.label}</div>
+                      <div className="font-semibold text-slate-900">
+                        {p.label}
+                      </div>
                       <div className="text-slate-500">{p.description}</div>
                     </div>
                   </label>
@@ -754,6 +1182,145 @@ export default function AdminDashboardPage() {
               Cadastrar Cargo e Privilégios
             </button>
           </form>
+        </div>
+      )}
+
+      {/* MODAL DE AVALIAÇÃO COMPLETA DO IMÓVEL */}
+      {reviewingProp && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl">
+            <div className="sticky top-0 bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between">
+              <div>
+                <span className="font-mono text-xs bg-slate-100 px-2 py-0.5 rounded">
+                  {reviewingProp.code}
+                </span>
+                <h2 className="text-lg font-bold text-slate-900 mt-1">
+                  Avaliação do Imóvel
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReviewingProp(null)}
+                className="p-2 rounded-lg hover:bg-slate-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-5">
+              {reviewingProp.images.length > 0 && (
+                <div className="grid grid-cols-2 gap-2">
+                  {reviewingProp.images.slice(0, 4).map((img, i) => (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      key={i}
+                      src={img}
+                      alt=""
+                      className="w-full h-40 object-cover rounded-xl bg-slate-100"
+                    />
+                  ))}
+                </div>
+              )}
+
+              <div>
+                <div className="text-xl font-bold text-slate-900">
+                  {reviewingProp.title}
+                </div>
+                <div className="text-sm text-slate-600 flex items-center gap-1 mt-1">
+                  <MapPin className="w-4 h-4 text-amber-600" />
+                  {reviewingProp.address} — {reviewingProp.neighborhood},{" "}
+                  {reviewingProp.city}/PE
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 p-4 rounded-xl text-xs">
+                <div>
+                  <span className="text-slate-500">Valor</span>
+                  <div className="font-bold text-slate-900 text-sm">
+                    {formatCurrency(reviewingProp.price)}
+                  </div>
+                </div>
+                <div>
+                  <span className="text-slate-500">Tipo</span>
+                  <div className="font-bold text-slate-900 text-sm">
+                    {PROPERTY_TYPE_LABELS[reviewingProp.type] ||
+                      reviewingProp.type}
+                  </div>
+                </div>
+                <div>
+                  <span className="text-slate-500">Área</span>
+                  <div className="font-bold text-slate-900 text-sm">
+                    {reviewingProp.area} m²
+                  </div>
+                </div>
+                <div>
+                  <span className="text-slate-500">Quartos / Vagas</span>
+                  <div className="font-bold text-slate-900 text-sm">
+                    {reviewingProp.bedrooms} qts • {reviewingProp.parkingSpaces} vg
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">
+                  Descrição enviada
+                </h3>
+                <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-line">
+                  {reviewingProp.description}
+                </p>
+              </div>
+
+              {reviewingProp.owner && (
+                <div className="p-3 rounded-xl border border-slate-200 text-xs text-slate-600">
+                  <strong>Proprietário / Responsável:</strong>{" "}
+                  {reviewingProp.owner.name} ({reviewingProp.owner.email})
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-200">
+                <Link
+                  href={`/imoveis/${reviewingProp.id}`}
+                  target="_blank"
+                  className="text-xs font-semibold text-amber-700 hover:underline"
+                >
+                  Abrir página completa ↗
+                </Link>
+                <div className="flex items-center gap-2">
+                  {perms.includes("properties:delete") && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteProperty(reviewingProp.id)}
+                      className="px-3 py-2 rounded-lg text-xs font-semibold text-red-600 hover:bg-red-50"
+                    >
+                      Excluir
+                    </button>
+                  )}
+                  {perms.includes("properties:approve") && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handlePropertyStatus(reviewingProp.id, "REJECTED")
+                        }
+                        className="inline-flex items-center gap-1 px-4 py-2 rounded-lg bg-amber-100 text-amber-900 text-xs font-semibold hover:bg-amber-200"
+                      >
+                        <XCircle className="w-4 h-4" /> Rejeitar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handlePropertyStatus(reviewingProp.id, "APPROVED")
+                        }
+                        className="inline-flex items-center gap-1 px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
+                      >
+                        <CheckCircle2 className="w-4 h-4" /> Aprovar e Publicar
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </div>

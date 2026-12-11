@@ -65,11 +65,22 @@ export const PERMISSION_CATALOG = [
     category: "Usuários & Hierarquia",
     description: "Cria novos cargos hierárquicos e define conjuntos de privilégios.",
   },
+  {
+    key: "visits:manage",
+    label: "Gerenciar Atendimentos e Visitas",
+    category: "Atendimento",
+    description: "Visualiza, assume e conclui agendamentos de visitas vindos do site e chatbot.",
+  },
 ] as const;
 
 export type PermissionKey = (typeof PERMISSION_CATALOG)[number]["key"];
 
 export const ALL_PERMISSIONS: PermissionKey[] = PERMISSION_CATALOG.map((p) => p.key);
+
+export function getPermissionLabel(key: string): string {
+  const found = PERMISSION_CATALOG.find((p) => p.key === key);
+  return found ? found.label : key;
+}
 
 export function parsePermissions(raw: string | null | undefined): PermissionKey[] {
   if (!raw) return [];

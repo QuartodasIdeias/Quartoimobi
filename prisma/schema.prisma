@@ -36,6 +36,8 @@ model User {
   properties       Property[]
   favorites        Favorite[]
   otpCodes         OtpCode[]
+  clientVisits     VisitRequest[] @relation("ClientVisits")
+  assignedVisits   VisitRequest[] @relation("AssignedVisits")
 }
 
 model OtpCode {
@@ -75,10 +77,30 @@ model Property {
   amenities     String     @default("[]")
   featured      Boolean    @default(false)
   ownerId       String?
-  owner         User?      @relation(fields: [ownerId], references: [id], onDelete: SetNull)
-  createdAt     DateTime   @default(now())
-  updatedAt     DateTime   @updatedAt
+  owner         User?          @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
   favorites     Favorite[]
+  visits        VisitRequest[]
+}
+
+model VisitRequest {
+  id            String   @id @default(cuid())
+  propertyId    String
+  property      Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  clientId      String?
+  client        User?    @relation("ClientVisits", fields: [clientId], references: [id], onDelete: SetNull)
+  clientName    String
+  clientEmail   String
+  clientPhone   String
+  preferredDate String
+  notes         String?
+  source        String   @default("SITE") // SITE | CHATBOT
+  status        String   @default("PENDING") // PENDING | IN_PROGRESS | COMPLETED | CANCELLED
+  assignedToId  String?
+  assignedTo    User?    @relation("AssignedVisits", fields: [assignedToId], references: [id], onDelete: SetNull)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 }
 
 model Favorite {

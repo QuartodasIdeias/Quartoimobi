@@ -27,6 +27,9 @@ export default function PropertyDetailsPage() {
   const [loading, setLoading] = useState(true);
   const [activeImage, setActiveImage] = useState(0);
   const [visitSent, setVisitSent] = useState(false);
+  const [visitPhone, setVisitPhone] = useState("");
+  const [visitDate, setVisitDate] = useState("Amanhã às 14:00");
+  const [visitError, setVisitError] = useState("");
 
   useEffect(() => {
     if (!params?.id) return;
@@ -238,24 +241,51 @@ export default function PropertyDetailsPage() {
               </div>
             ) : (
               <form
-                onSubmit={(e) => {
+                onSubmit={async (e) => {
                   e.preventDefault();
-                  setVisitSent(true);
+                  setVisitError("");
+                  const res = await fetch("/api/visits", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      propertyId: property.id,
+                      preferredDate: visitDate,
+                      clientPhone: visitPhone,
+                      source: "SITE",
+                    }),
+                  });
+                  if (res.status === 401) {
+                    window.location.href = "/login";
+                    return;
+                  }
+                  if (res.ok) {
+                    setVisitSent(true);
+                  } else {
+                    const d = await res.json();
+                    setVisitError(d.error || "Erro ao agendar.");
+                  }
                 }}
                 className="space-y-3"
               >
                 <h3 className="font-semibold text-slate-900 text-sm">
                   Agendar Visita em {property.city}
                 </h3>
+                {visitError && (
+                  <p className="text-xs text-red-600">{visitError}</p>
+                )}
                 <input
                   type="text"
                   required
-                  placeholder="Seu nome completo"
+                  value={visitDate}
+                  onChange={(e) => setVisitDate(e.target.value)}
+                  placeholder="Data e horário (ex: Sábado 10h)"
                   className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
                 />
                 <input
                   type="tel"
                   required
+                  value={visitPhone}
+                  onChange={(e) => setVisitPhone(e.target.value)}
                   placeholder="WhatsApp (81) 9..."
                   className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
                 />

@@ -18,15 +18,18 @@ async function runSeed(): Promise<void> {
   });
   const roleCount = await prisma.role.count();
   const propertyCount = await prisma.property.count();
+  const visitCount = await prisma.visitRequest.count();
 
-  if (existingAdmin && roleCount > 0 && propertyCount > 0) {
+  if (existingAdmin && roleCount > 0 && propertyCount >= 18 && visitCount > 0) {
     return;
   }
 
   // 1. Cargos hierárquicos iniciais
   const directorRole = await prisma.role.upsert({
     where: { slug: "diretor-geral" },
-    update: {},
+    update: {
+      permissions: JSON.stringify(ALL_PERMISSIONS),
+    },
     create: {
       name: "Diretor Geral",
       slug: "diretor-geral",
@@ -37,9 +40,23 @@ async function runSeed(): Promise<void> {
     },
   });
 
-  await prisma.role.upsert({
+  const managerRole = await prisma.role.upsert({
     where: { slug: "gerente-comercial" },
-    update: {},
+    update: {
+      permissions: JSON.stringify([
+        "admin:access",
+        "properties:view_all",
+        "properties:create",
+        "properties:edit",
+        "properties:approve",
+        "properties:delete",
+        "blog:manage",
+        "blog:scrape",
+        "users:view",
+        "users:manage",
+        "visits:manage",
+      ]),
+    },
     create: {
       name: "Gerente Comercial",
       slug: "gerente-comercial",
@@ -56,6 +73,7 @@ async function runSeed(): Promise<void> {
         "blog:scrape",
         "users:view",
         "users:manage",
+        "visits:manage",
       ]),
       isSystem: false,
     },
@@ -63,18 +81,28 @@ async function runSeed(): Promise<void> {
 
   const brokerRole = await prisma.role.upsert({
     where: { slug: "corretor-senior" },
-    update: {},
-    create: {
-      name: "Corretor Sênior",
-      slug: "corretor-senior",
-      level: 3,
-      description: "Cadastra, edita e modera imóveis da carteira.",
+    update: {
       permissions: JSON.stringify([
         "admin:access",
         "properties:view_all",
         "properties:create",
         "properties:edit",
         "properties:approve",
+        "visits:manage",
+      ]),
+    },
+    create: {
+      name: "Corretor Sênior",
+      slug: "corretor-senior",
+      level: 3,
+      description: "Cadastra, edita e modera imóveis da carteira e atende visitas.",
+      permissions: JSON.stringify([
+        "admin:access",
+        "properties:view_all",
+        "properties:create",
+        "properties:edit",
+        "properties:approve",
+        "visits:manage",
       ]),
       isSystem: false,
     },
@@ -129,7 +157,7 @@ async function runSeed(): Promise<void> {
   });
 
   const brokerHash = await bcrypt.hash("corretor123", 10);
-  await prisma.user.upsert({
+  const brokerUser = await prisma.user.upsert({
     where: { email: "corretor@liaimobi.com.br" },
     update: {},
     create: {
@@ -139,6 +167,20 @@ async function runSeed(): Promise<void> {
       phone: "(81) 98888-1234",
       twoFactorEnabled: false,
       roleId: brokerRole.id,
+    },
+  });
+
+  const managerHash = await bcrypt.hash("gerente123", 10);
+  const managerUser = await prisma.user.upsert({
+    where: { email: "gerente@liaimobi.com.br" },
+    update: {},
+    create: {
+      name: "Rafael Mendonça",
+      email: "gerente@liaimobi.com.br",
+      passwordHash: managerHash,
+      phone: "(81) 98666-7788",
+      twoFactorEnabled: false,
+      roleId: managerRole.id,
     },
   });
 
@@ -157,7 +199,7 @@ async function runSeed(): Promise<void> {
   });
 
   // 3. Imóveis fictícios com endereços reais em Pernambuco (Recife, Olinda, Paulista, Igarassu, Abreu e Lima)
-  if (propertyCount === 0) {
+  if (propertyCount < 18) {
     const propertiesData = [
       {
         code: "LIA-1001",
@@ -577,6 +619,182 @@ async function runSeed(): Promise<void> {
         featured: false,
         ownerId: clientUser.id,
       },
+      {
+        code: "LIA-1015",
+        title: "Loft Industrial no Bairro do Recife (Recife Antigo)",
+        description:
+          "Loft de conceito aberto em edifício histórico restaurado na Rua do Bom Jesus, com pé-direito duplo, tijolo aparente e vista para o Marco Zero.",
+        purpose: "RENT",
+        type: "APARTMENT",
+        status: "APPROVED",
+        price: 3450,
+        condoFee: 520,
+        iptu: 140,
+        area: 62,
+        bedrooms: 1,
+        bathrooms: 1,
+        suites: 1,
+        parkingSpaces: 1,
+        address: "Rua do Bom Jesus, 198",
+        neighborhood: "Recife Antigo",
+        city: "Recife",
+        zipCode: "50030-170",
+        latitude: -8.0628,
+        longitude: -34.8712,
+        images: JSON.stringify([
+          "https://images.unsplash.com/photo-1536376072261-38c75010e6c9?auto=format&fit=crop&w=1200&q=80",
+          "https://images.unsplash.com/photo-1505693416388-ac5ce068fe85?auto=format&fit=crop&w=1200&q=80",
+        ]),
+        amenities: JSON.stringify(["Mobiliado", "Ar-condicionado", "Coworking", "Portaria 24h"]),
+        featured: true,
+        ownerId: brokerUser.id,
+      },
+      {
+        code: "LIA-1016",
+        title: "Cobertura Linear com Piscina em Pau Amarelo — Paulista",
+        description:
+          "Cobertura espaçosa a poucos passos da Praia de Pau Amarelo, com deck privativo, churrasqueira e 3 vagas cobertas.",
+        purpose: "BUY",
+        type: "PENTHOUSE",
+        status: "APPROVED",
+        price: 780000,
+        condoFee: 790,
+        iptu: 210,
+        area: 190,
+        bedrooms: 3,
+        bathrooms: 4,
+        suites: 3,
+        parkingSpaces: 3,
+        address: "Avenida Dr. Cláudio José Gueiros Leite, 5420",
+        neighborhood: "Pau Amarelo",
+        city: "Paulista",
+        zipCode: "53433-000",
+        latitude: -7.9175,
+        longitude: -34.8235,
+        images: JSON.stringify([
+          "https://images.unsplash.com/photo-1600607687920-4e2a09cf159d?auto=format&fit=crop&w=1200&q=80",
+          "https://images.unsplash.com/photo-1600566753190-17f0baa2a6c3?auto=format&fit=crop&w=1200&q=80",
+        ]),
+        amenities: JSON.stringify(["Piscina Privativa", "Beira-mar", "Varanda Gourmet", "Elevador"]),
+        featured: true,
+        ownerId: managerUser.id,
+      },
+      {
+        code: "LIA-1017",
+        title: "Loja Comercial Térrea na Av. Conde da Boa Vista",
+        description:
+          "Ponto comercial estratégico com vitrine ampla, mezanino e alto fluxo de pedestres no centro do Recife.",
+        purpose: "RENT",
+        type: "COMMERCIAL",
+        status: "APPROVED",
+        price: 6800,
+        condoFee: 0,
+        iptu: 390,
+        area: 160,
+        bedrooms: 0,
+        bathrooms: 2,
+        suites: 0,
+        parkingSpaces: 2,
+        address: "Avenida Conde da Boa Vista, 920",
+        neighborhood: "Boa Vista",
+        city: "Recife",
+        zipCode: "50060-004",
+        latitude: -8.0604,
+        longitude: -34.8891,
+        images: JSON.stringify([
+          "https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&w=1200&q=80",
+        ]),
+        amenities: JSON.stringify(["Mezanino", "Ar-condicionado", "Estacionamento"]),
+        featured: false,
+        ownerId: brokerUser.id,
+      },
+      {
+        code: "LIA-1018",
+        title: "Sobrado Charmoso no Sítio Histórico de Olinda",
+        description:
+          "Casa colonial preservada com quintal arborizado, vista para o mar de Olinda e ateliê anexo no Alto da Sé.",
+        purpose: "BUY",
+        type: "HOUSE",
+        status: "APPROVED",
+        price: 920000,
+        condoFee: 0,
+        iptu: 180,
+        area: 210,
+        bedrooms: 4,
+        bathrooms: 3,
+        suites: 2,
+        parkingSpaces: 2,
+        address: "Rua do Amparo, 315",
+        neighborhood: "Amparo",
+        city: "Olinda",
+        zipCode: "53020-170",
+        latitude: -8.0138,
+        longitude: -34.8511,
+        images: JSON.stringify([
+          "https://images.unsplash.com/photo-1518780664697-55e3ad937233?auto=format&fit=crop&w=1200&q=80",
+        ]),
+        amenities: JSON.stringify(["Quintal", "Vista Mar", "Jardim", "Pet Friendly"]),
+        featured: false,
+        ownerId: managerUser.id,
+      },
+      {
+        code: "LIA-1019",
+        title: "Casa Térrea em Lote Amplo — Saramandaia, Igarassu",
+        description:
+          "Casa confortável com terraço ventilado, 3 quartos e garagem para 3 carros em rua calçada de Igarassu.",
+        purpose: "RENT",
+        type: "HOUSE",
+        status: "APPROVED",
+        price: 1650,
+        condoFee: 0,
+        iptu: 55,
+        area: 125,
+        bedrooms: 3,
+        bathrooms: 2,
+        suites: 1,
+        parkingSpaces: 3,
+        address: "Rua Projetada Dois, 78",
+        neighborhood: "Saramandaia",
+        city: "Igarassu",
+        zipCode: "53615-080",
+        latitude: -7.8398,
+        longitude: -34.9154,
+        images: JSON.stringify([
+          "https://images.unsplash.com/photo-1568605114967-8130f3a36994?auto=format&fit=crop&w=1200&q=80",
+        ]),
+        amenities: JSON.stringify(["Terraço", "Quintal", "Pet Friendly"]),
+        featured: false,
+        ownerId: brokerUser.id,
+      },
+      {
+        code: "LIA-1020",
+        title: "Terreno Comercial na BR-101 Norte — Abreu e Lima",
+        description:
+          "Excelente terreno plano de esquina às margens da BR-101 em Abreu e Lima, ideal para galpão, farmácia ou supermercado.",
+        purpose: "BUY",
+        type: "LAND",
+        status: "APPROVED",
+        price: 490000,
+        condoFee: 0,
+        iptu: 120,
+        area: 600,
+        bedrooms: 0,
+        bathrooms: 0,
+        suites: 0,
+        parkingSpaces: 0,
+        address: "Rodovia BR-101 Norte, Km 48",
+        neighborhood: "Matinha",
+        city: "Abreu e Lima",
+        zipCode: "53540-000",
+        latitude: -7.9015,
+        longitude: -34.9045,
+        images: JSON.stringify([
+          "https://images.unsplash.com/photo-1500382017468-9049fed747ef?auto=format&fit=crop&w=1200&q=80",
+        ]),
+        amenities: JSON.stringify(["Esquina", "Acesso BR-101"]),
+        featured: false,
+        ownerId: adminUser.id,
+      },
     ];
 
     for (const prop of propertiesData) {
@@ -584,6 +802,62 @@ async function runSeed(): Promise<void> {
         where: { code: prop.code },
         update: {},
         create: prop,
+      });
+    }
+  }
+
+  // 3.5 Atendimentos / Visitas iniciais para Ranking e Área dos Funcionários
+  if (visitCount === 0) {
+    const firstProps = await prisma.property.findMany({ take: 4 });
+    if (firstProps.length >= 3) {
+      await prisma.visitRequest.createMany({
+        data: [
+          {
+            propertyId: firstProps[0].id,
+            clientId: clientUser.id,
+            clientName: "Lucas Cavalcanti",
+            clientEmail: "cliente@liaimobi.com.br",
+            clientPhone: "(81) 98777-4321",
+            preferredDate: "Amanhã às 14:30",
+            notes: "Gostaria de visitar com minha família.",
+            source: "CHATBOT",
+            status: "PENDING",
+            assignedToId: null,
+          },
+          {
+            propertyId: firstProps[1].id,
+            clientName: "Fernanda Vasconcelos",
+            clientEmail: "fernanda.v@gmail.com",
+            clientPhone: "(81) 99123-4567",
+            preferredDate: "Sexta-feira às 10:00",
+            notes: "Interesse em financiamento Caixa.",
+            source: "SITE",
+            status: "IN_PROGRESS",
+            assignedToId: brokerUser.id,
+          },
+          {
+            propertyId: firstProps[2].id,
+            clientName: "Thiago Bezerra",
+            clientEmail: "thiago.b@outlook.com",
+            clientPhone: "(81) 99444-2211",
+            preferredDate: "Ontem às 16:00",
+            notes: "Visita realizada e proposta enviada.",
+            source: "CHATBOT",
+            status: "COMPLETED",
+            assignedToId: brokerUser.id,
+          },
+          {
+            propertyId: firstProps[0].id,
+            clientName: "Juliana Arruda",
+            clientEmail: "juliana.arruda@gmail.com",
+            clientPhone: "(81) 98555-9090",
+            preferredDate: "Segunda-feira às 15:00",
+            notes: "Visita concluída com sucesso.",
+            source: "SITE",
+            status: "COMPLETED",
+            assignedToId: managerUser.id,
+          },
+        ],
       });
     }
   }
