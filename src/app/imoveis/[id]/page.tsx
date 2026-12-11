@@ -20,10 +20,12 @@ import {
   formatCurrency,
 } from "@/types/property";
 import { PropertyMap } from "@/components/PropertyMap";
+import { PropertyCard } from "@/components/PropertyCard";
 
 export default function PropertyDetailsPage() {
   const params = useParams<{ id: string }>();
   const [property, setProperty] = useState<PropertyDTO | null>(null);
+  const [similarProperties, setSimilarProperties] = useState<PropertyDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeImage, setActiveImage] = useState(0);
   const [visitSent, setVisitSent] = useState(false);
@@ -35,7 +37,10 @@ export default function PropertyDetailsPage() {
     if (!params?.id) return;
     fetch(`/api/properties/${params.id}`)
       .then((r) => r.json())
-      .then((d) => setProperty(d.property || null))
+      .then((d) => {
+        setProperty(d.property || null);
+        setSimilarProperties(d.similarProperties || []);
+      })
       .finally(() => setLoading(false));
   }, [params?.id]);
 
@@ -312,6 +317,25 @@ export default function PropertyDetailsPage() {
           </div>
         </div>
       </div>
+
+      {/* Sugestões Semelhantes na Mesma Faixa de Preço e Região */}
+      {similarProperties.length > 0 && (
+        <section className="pt-8 border-t border-slate-200 space-y-4">
+          <div>
+            <h2 className="text-xl font-bold text-slate-900">
+              Imóveis semelhantes na mesma faixa de preço e região
+            </h2>
+            <p className="text-sm text-slate-600">
+              Outras oportunidades próximas em Pernambuco para você comparar e agendar uma visita.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            {similarProperties.map((sim) => (
+              <PropertyCard key={sim.id} property={sim} />
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

@@ -14,7 +14,12 @@ export async function GET(req: NextRequest) {
     orderBy: { publishedAt: "desc" },
   });
 
-  return NextResponse.json({ posts });
+  return NextResponse.json({
+    posts: posts.map((p) => ({
+      ...p,
+      channels: safeChannels(p.channels),
+    })),
+  });
 }
 
 export async function POST(req: NextRequest) {
@@ -23,12 +28,20 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Sem permissão." }, { status: 403 });
   }
 
-  const { title, summary, content, sourceName, sourceUrl, category, imageUrl } =
-    await req.json();
+  const {
+    title,
+    summary,
+    content,
+    sourceName,
+    sourceUrl,
+    category,
+    imageUrl,
+    channels,
+  } = await req.json();
 
-  if (!title || !summary || !sourceName || !sourceUrl) {
+  if (!title || !summary) {
     return NextResponse.json(
-      { error: "Título, resumo, fonte e URL original são obrigatórios." },
+      { error: "Título e resumo/legenda são obrigatórios." },
       { status: 400 }
     );
   }
@@ -43,19 +56,45 @@ export async function POST(req: NextRequest) {
     "-" +
     Date.now().toString().slice(-4);
 
+  const selectedChannels =
+    Array.isArray(channels) && channels.length > 0
+      ? channels
+      : ["SITE", "INSTAGRAM", "FACEBOOK"];
+
   const post = await prisma.blogPost.create({
     data: {
       title: String(title).trim(),
       slug,
       summary: String(summary).trim(),
       content: String(content || summary).trim(),
-      sourceName: String(sourceName).trim(),
-      sourceUrl: String(sourceUrl).trim(),
+      sourceName: String(sourceName || "LIA Imobi").trim(),
+      sourceUrl: String(
+        sourceUrl || `https://lia-imobi.onrender.com/blog/${slug}`
+      ).trim(),
       category: String(category || "Mercado Imobiliário"),
       imageUrl: imageUrl ? String(imageUrl).trim() : null,
+      channels: JSON.stringify(selectedChannels),
       publishedAt: new Date(),
     },
   });
 
-  return NextResponse.json({ post }, { status: 201 });
+  return NextResponse.json(
+    {
+      post: {
+        ...post,
+        channels: selectedChannels,
+      },
+    },
+    { status: 201 }
+  );
+}
+
+function safeChannels(raw: string | null | undefined): string[] {
+  if (!raw) return ["SITE", "INSTAGRAM", "FACEBOOK"];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : ["SITE", "INSTAGRAM", "FACEBOOK"];
+  } catch {
+    return ["SITE", "INSTAGRAM", "FACEBOOK"];
+  }
 }

@@ -29,6 +29,7 @@ model User {
   avatarUrl        String?
   phone            String?
   twoFactorEnabled Boolean    @default(false)
+  lastAssignedAt   DateTime?
   roleId           String
   role             Role       @relation(fields: [roleId], references: [id])
   createdAt        DateTime   @default(now())
@@ -97,6 +98,7 @@ model VisitRequest {
   notes         String?
   source        String   @default("SITE") // SITE | CHATBOT
   status        String   @default("PENDING") // PENDING | IN_PROGRESS | COMPLETED | CANCELLED
+  stage         String   @default("MARCACAO") // MARCACAO | VISITA | DOCUMENTACAO | PROCESSAMENTO | ASSINATURA
   assignedToId  String?
   assignedTo    User?    @relation("AssignedVisits", fields: [assignedToId], references: [id], onDelete: SetNull)
   createdAt     DateTime @default(now())
@@ -124,6 +126,7 @@ model BlogPost {
   sourceName  String
   sourceUrl   String   @unique
   category    String   @default("Mercado Imobiliário")
+  channels    String   @default("[\"SITE\",\"INSTAGRAM\",\"FACEBOOK\"]")
   publishedAt DateTime @default(now())
   scrapedAt   DateTime @default(now())
 }

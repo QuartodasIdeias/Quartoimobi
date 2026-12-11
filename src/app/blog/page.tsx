@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect, useState, useCallback } from "react";
-import { Newspaper, ExternalLink, RefreshCw, Calendar } from "lucide-react";
+import Link from "next/link";
+import { Newspaper, ExternalLink, RefreshCw, Calendar, PlusCircle } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
 
 interface BlogPostDTO {
@@ -84,17 +85,28 @@ export default function BlogPage() {
           </p>
         </div>
 
-        {canScrape && (
-          <button
-            type="button"
-            onClick={handleScrape}
-            disabled={scraping}
-            className="inline-flex items-center gap-2 px-4 py-2.5 bg-slate-900 text-white rounded-xl text-sm font-semibold hover:bg-slate-800 disabled:opacity-60 shrink-0"
-          >
-            <RefreshCw className={`w-4 h-4 ${scraping ? "animate-spin" : ""}`} />
-            {scraping ? "Coletando fontes PE..." : "Atualizar Notícias (Scraper)"}
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {user?.role.permissions.includes("blog:manage") && (
+            <Link
+              href="/admin?tab=blog"
+              className="inline-flex items-center gap-2 px-4 py-2.5 bg-amber-600 text-white rounded-xl text-sm font-semibold hover:bg-amber-700 shrink-0"
+            >
+              <PlusCircle className="w-4 h-4" />
+              Gerar Post (Site/IG/FB)
+            </Link>
+          )}
+          {canScrape && (
+            <button
+              type="button"
+              onClick={handleScrape}
+              disabled={scraping}
+              className="inline-flex items-center gap-2 px-4 py-2.5 bg-slate-900 text-white rounded-xl text-sm font-semibold hover:bg-slate-800 disabled:opacity-60 shrink-0"
+            >
+              <RefreshCw className={`w-4 h-4 ${scraping ? "animate-spin" : ""}`} />
+              {scraping ? "Coletando fontes PE..." : "Atualizar Notícias (Scraper)"}
+            </button>
+          )}
+        </div>
       </div>
 
       {scrapeMsg && (
