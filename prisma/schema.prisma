@@ -1,0 +1,107 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Role {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  slug        String   @unique
+  level       Int
+  description String?
+  permissions String   @default("[]")
+  isSystem    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  users       User[]
+}
+
+model User {
+  id               String     @id @default(cuid())
+  name             String
+  email            String     @unique
+  passwordHash     String?
+  googleId         String?    @unique
+  avatarUrl        String?
+  phone            String?
+  twoFactorEnabled Boolean    @default(false)
+  roleId           String
+  role             Role       @relation(fields: [roleId], references: [id])
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+  properties       Property[]
+  favorites        Favorite[]
+  otpCodes         OtpCode[]
+}
+
+model OtpCode {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  code      String
+  expiresAt DateTime
+  used      Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+model Property {
+  id            String     @id @default(cuid())
+  code          String     @unique
+  title         String
+  description   String
+  purpose       String     // BUY | RENT
+  type          String     // APARTMENT | HOUSE | PENTHOUSE | COMMERCIAL | LAND
+  status        String     @default("PENDING") // APPROVED | PENDING | REJECTED
+  price         Float
+  condoFee      Float      @default(0)
+  iptu          Float      @default(0)
+  area          Float
+  bedrooms      Int        @default(0)
+  bathrooms     Int        @default(1)
+  suites        Int        @default(0)
+  parkingSpaces Int        @default(0)
+  address       String
+  neighborhood  String
+  city          String
+  state         String     @default("PE")
+  zipCode       String?
+  latitude      Float
+  longitude     Float
+  images        String     @default("[]")
+  amenities     String     @default("[]")
+  featured      Boolean    @default(false)
+  ownerId       String?
+  owner         User?      @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+  favorites     Favorite[]
+}
+
+model Favorite {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  propertyId String
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+
+  @@unique([userId, propertyId])
+}
+
+model BlogPost {
+  id          String   @id @default(cuid())
+  title       String
+  slug        String   @unique
+  summary     String
+  content     String
+  imageUrl    String?
+  sourceName  String
+  sourceUrl   String   @unique
+  category    String   @default("Mercado Imobiliário")
+  publishedAt DateTime @default(now())
+  scrapedAt   DateTime @default(now())
+}
